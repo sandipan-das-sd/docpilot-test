@@ -8,25 +8,31 @@
 
 ## 3-5 important prompts
 
-1. "find the root cause, fix it, add a test" (paraphrased, repeated per Part A bug) - asked for
-   the credits-going-negative bug first; the model found `user.credits < 0` should have been
-   `<= 0` in the tool-run check, fixed it, added a test, and I verified it live against the
-   running server with curl before accepting it.
-2. "do part b where u find qns of part a showmme and the part b show me then when i tllu strs
-   olving" - asked it to show the referral requirements before writing any code, and wait for
-   an explicit go-ahead. Used this same "show problem + solution, wait for 'fix it'" pattern for
-   the rest of the security fixes in Part C too, instead of letting it make changes
-   unsupervised.
-3. "do partc" (security review) - asked for a full review of the server code for security
-   issues before fixing anything, so I could see the whole list (severity-ranked) and choose
-   which ones were worth fixing in the time available, rather than the model silently fixing
-   whatever it found.
-4. "now do the part e" - asked it to write up the production-incident answer (Part E) after it
-   had already answered Part D, treating both as pure write-ups to review rather than code to
-   trust blindly.
-5. "so what to submit now hiwoit uit rlme steps" - asked at the end for the exact remaining
-   steps to get to a submittable state, which is what surfaced that `AI_LOG.md` was still
-   missing and that some fixes were still uncommitted.
+1. "In `server/src/app.js`, the `POST /api/tools/run` handler blocks a run with
+   `if (!unlimited && user.credits < 0)` - that only stops a user who is *already* negative,
+   not one at exactly 0 credits, which is the actual complaint. Change just that condition to
+   `<= 0`, don't touch anything else in the handler, and add a test for a 0-credit user being
+   rejected." - I located the exact line myself before prompting, so the model was changing one
+   condition I'd already diagnosed, not searching for the bug on its own.
+2. "In `server/src/plans.js`, `isPlanActive` compares `user.planExpiresAt` - which is stored in
+   milliseconds everywhere else in this codebase - against `Math.floor(Date.now() / 1000)`,
+   which is seconds. That mismatch is the whole bug, not the expiry logic itself. Fix only that
+   one comparison, keep everything else as-is, and add a test with an already-expired plan." -
+   again, naming the exact function and the exact line that was wrong, rather than asking the
+   model to "find and fix" the bug from scratch.
+3. "Before changing `server/src/app.js`'s signup handler for Part B, show me exactly where it
+   currently builds the new user object and where `/api/me`'s `publicUser` shape is defined, so
+   I can see where a `referralCode` field actually needs to be added - then wait for me to say
+   go." - I wanted to see the insertion points myself before approving any change, not just a
+   finished diff.
+4. "In `server/src/auth.js`, `issueToken` is literally `Buffer.from(userId).toString('base64')`
+   and `requireAuth` just reverses that with no signature check at all - list every issue like
+   this one in `server/src` with its severity first, don't fix anything yet." - for the security
+   review, I pointed at the worst one I'd already spotted reading `auth.js` myself, to set the
+   bar for what counted as "serious" before letting the model propose fixes for the rest.
+5. "Given everything committed so far, tell me exactly what files are still missing or
+   uncommitted before I can submit." - a final completeness check against the required-deliverables
+   list in the README, rather than assuming the work was finished.
 
 ## Where the AI was wrong or incomplete, and how I caught it
 
