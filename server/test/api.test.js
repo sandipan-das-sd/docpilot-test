@@ -76,3 +76,14 @@ test('a user with 0 credits cannot run a tool', async () => {
   const me = await call('GET', '/api/me', { token });
   assert.equal(me.body.user.credits, 0);
 });
+
+test('an expired plan does not count as active', async () => {
+  const token = await login('neha@test.com');
+  const me = await call('GET', '/api/me', { token });
+  assert.equal(me.body.user.planActive, false);
+
+  // neha also has 0 credits, so with the plan correctly expired, tool runs must be blocked
+  const r = await call('POST', '/api/tools/run', { token, body: { tool: 'compress', fileId: 'f_1004' } });
+  assert.equal(r.status, 402);
+  assert.equal(r.body.error, 'NO_CREDITS');
+});
