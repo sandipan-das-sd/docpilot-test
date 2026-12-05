@@ -132,3 +132,92 @@ test('history page 1 shows the newest runs first', async () => {
   const page2 = await call('GET', '/api/jobs?page=2&limit=10', { token });
   assert.deepEqual(page2.body.items.map((j) => j.id), all.slice(10, 20).map((j) => j.id));
 });
+
+function signup(body) {
+  return call('POST', '/api/auth/signup', { body });
+}
+
+function uniqueEmail(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2)}@test.com`;
+}
+
+test('existing seeded users get a referral code', async () => {
+  const token = await login('asha@test.com');
+  const me = await call('GET', '/api/me', { token });
+  assert.match(me.body.user.referralCode, /^[A-Z0-9]{6}$/);
+});
+
+test('signup without a referral code works normally', async () => {
+  const r = await signup({ name: 'No Ref', email: uniqueEmail('noref'), password: 'test1234' });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.user.credits, 3);
+  assert.match(r.body.user.referralCode, /^[A-Z0-9]{6}$/);
+});
+
+test('signup with a valid referralCode (new web app field) credits both sides', async () => {
+  const referrerToken = await login('kiran@test.com');
+  const referrerBefore = (await call('GET', '/api/me', { token: referrerToken })).body.user;
+
+  const r = await signup({
+    name: 'Referred Web',
+    email: uniqueEmail('refweb'),
+    password: 'test1234',
+    referralCode: referrerBefore.referralCode,
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.user.credits, 3 + 5);
+
+  const referrerAfter = (await call('GET', '/api/me', { token: referrerToken })).body.user;
+  assert.equal(referrerAfter.credits, referrerBefore.credits + 5);
+});
+
+test('signup with "ref" (old Android app field) also works', async () => {
+  const referrerToken = await login('neha@test.com');
+  const referrerBefore = (await call('GET', '/api/me', { token: referrerToken })).body.user;
+
+  const r = await signup({
+    name: 'Referred Android',
+    email: uniqueEmail('refandroid'),
+    password: 'test1234',
+    ref: referrerBefore.referralCode,
+  });
+  assert.equal(r.status, 201);
+  assert.equal(r.body.user.credits, 3 + 5);
+
+  const referrerAfter = (await call('GET', '/api/me', { token: referrerToken })).body.user;
+  assert.equal(referrerAfter.credits, referrerBefore.credits + 5);
+});
+
+test('signup with an unknown referral code fails and creates no user', async () => {
+  const email = uniqueEmail('badref');
+  const r = await signup({ name: 'Bad Ref', email, password: 'test1234', referralCode: 'ZZZZZZ' });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'INVALID_REFERRAL_CODE');
+
+  const loginAttempt = await call('POST', '/api/auth/login', { body: { email, password: 'test1234' } });
+  assert.equal(loginAttempt.status, 401); // confirms no user was created
+});
+
+test('a referrer stops earning credits after 20 rewarded signups, but new users still get their bonus', async () => {
+  const base = await signup({ name: 'Referrer Base', email: uniqueEmail('refbase'), password: 'test1234' });
+  const code = base.body.user.referralCode;
+  const referrerEmail = base.body.user.email;
+
+  let lastReferrerCredits;
+  for (let i = 0; i < 21; i++) {
+    const r = await signup({
+      name: `Ref Child ${i}`,
+      email: uniqueEmail(`refchild${i}`),
+      password: 'test1234',
+      referralCode: code,
+    });
+    assert.equal(r.status, 201);
+    assert.equal(r.body.user.credits, 3 + 5);
+
+    const check = await call('POST', '/api/auth/login', { body: { email: referrerEmail, password: 'test1234' } });
+    lastReferrerCredits = check.body.user.credits;
+  }
+
+  // referrer started with 3 credits, rewarded for at most 20 of the 21 signups: 3 + 20*5 = 103
+  assert.equal(lastReferrerCredits, 3 + 20 * 5);
+});

@@ -1,15 +1,17 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { readDb, writeDb, newId } from './db.js';
+import { readDb, writeDb, newId, uniqueReferralCode } from './db.js';
 import { hashPassword, verifyPassword, issueToken, requireAuth } from './auth.js';
 import { PACKS, DAY_MS, isPlanActive } from './plans.js';
 import { config } from './config.js';
 
 export const TOOLS = ['compress', 'merge', 'split', 'ocr', 'convert'];
 const FREE_CREDITS_ON_SIGNUP = 3;
+const REFERRAL_BONUS_CREDITS = 5;
+const MAX_REFERRALS_REWARDED = 20;
 
 function publicUser(user) {
-  const { passwordHash, ...rest } = user;
+  const { passwordHash, referralCount, referredBy, ...rest } = user;
   return { ...rest, planActive: isPlanActive(user) };
 }
 
@@ -29,7 +31,8 @@ export function createApp() {
 
   // ---------- Auth ----------
   app.post('/api/auth/signup', async (req, res) => {
-    const { name, email, password } = req.body || {};
+    // New web app sends `referralCode`; the old Android app (can't be updated) sends `ref`.
+    const { name, email, password, referralCode, ref } = req.body || {};
     if (!name || !email || !password) return res.status(400).json({ error: 'MISSING_FIELDS' });
     if (String(password).length < 6) return res.status(400).json({ error: 'WEAK_PASSWORD' });
 
@@ -39,17 +42,34 @@ export function createApp() {
       return res.status(409).json({ error: 'EMAIL_TAKEN' });
     }
 
+    const rawCode = referralCode ?? ref;
+    let referrer = null;
+    if (rawCode) {
+      const cleanCode = String(rawCode).trim().toUpperCase();
+      referrer = db.users.find((u) => u.referralCode === cleanCode);
+      if (!referrer) return res.status(400).json({ error: 'INVALID_REFERRAL_CODE' });
+    }
+
     const user = {
       id: newId('u'),
       name: String(name).trim(),
       email: cleanEmail,
       passwordHash: hashPassword(String(password)),
-      credits: FREE_CREDITS_ON_SIGNUP,
+      credits: FREE_CREDITS_ON_SIGNUP + (referrer ? REFERRAL_BONUS_CREDITS : 0),
       plan: null,
       planExpiresAt: null,
       createdAt: Date.now(),
+      referralCode: uniqueReferralCode(db),
+      referralCount: 0,
+      referredBy: referrer ? referrer.id : null,
     };
     db.users.push(user);
+
+    if (referrer && referrer.referralCount < MAX_REFERRALS_REWARDED) {
+      referrer.credits += REFERRAL_BONUS_CREDITS;
+      referrer.referralCount += 1;
+    }
+
     await writeDb(db);
     res.status(201).json({ token: issueToken(user.id), user: publicUser(user) });
   });
