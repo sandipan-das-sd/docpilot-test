@@ -123,7 +123,7 @@ export function createApp() {
     const all = db.jobs
       .filter((j) => j.userId === req.userId)
       .sort((a, b) => b.createdAt - a.createdAt);
-    const items = all.slice(page * limit, page * limit + limit);
+    const items = all.slice((page - 1) * limit, (page - 1) * limit + limit);
     res.json({ items, page, limit, total: all.length });
   });
 
