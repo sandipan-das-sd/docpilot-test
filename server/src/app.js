@@ -169,6 +169,9 @@ export function createApp() {
     const order = db.orders.find((o) => o.id === orderId);
     if (!order) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
 
+    // Gateway can resend the same webhook; only credit once per order.
+    if (order.status === 'paid') return res.json({ ok: true, alreadyProcessed: true });
+
     const user = db.users.find((u) => u.id === order.userId);
     const pack = PACKS[order.pack];
     if (pack.credits) user.credits += pack.credits;

@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const dir = await mkdtemp(path.join(os.tmpdir(), 'docpilot-'));
 process.env.DB_PATH = path.join(dir, 'db.json');
 
 const { buildSeed } = await import('../src/seedData.js');
 const { createApp } = await import('../src/app.js');
+const { config } = await import('../src/config.js');
 
 let server;
 let base;
@@ -86,4 +88,35 @@ test('an expired plan does not count as active', async () => {
   const r = await call('POST', '/api/tools/run', { token, body: { tool: 'compress', fileId: 'f_1004' } });
   assert.equal(r.status, 402);
   assert.equal(r.body.error, 'NO_CREDITS');
+});
+
+test('a resent webhook does not credit the user twice', async () => {
+  const token = await login('kiran@test.com');
+  const before = (await call('GET', '/api/me', { token })).body.user.credits;
+
+  const order = (await call('POST', '/api/payments/create-order', { token, body: { pack: 'pack10' } })).body.order;
+
+  const eventBody = JSON.stringify({
+    type: 'payment.captured',
+    data: { orderId: order.id, paymentId: 'pay_test_1' },
+  });
+  const signature = crypto.createHmac('sha256', config.webhookSecret).update(eventBody).digest('hex');
+
+  async function sendWebhook() {
+    const res = await fetch(base + '/api/payments/webhook', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-signature': signature },
+      body: eventBody,
+    });
+    return { status: res.status, body: await res.json() };
+  }
+
+  const first = await sendWebhook();
+  assert.equal(first.status, 200);
+  const second = await sendWebhook();
+  assert.equal(second.status, 200);
+  assert.equal(second.body.alreadyProcessed, true);
+
+  const after = (await call('GET', '/api/me', { token })).body.user.credits;
+  assert.equal(after, before + 10);
 });
