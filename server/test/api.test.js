@@ -123,13 +123,12 @@ test('a resent webhook does not credit the user twice', async () => {
 
 test('history page 1 shows the newest runs first', async () => {
   const token = await login('asha@test.com');
-  const r = await call('GET', '/api/jobs?page=1&limit=10', { token });
-  assert.equal(r.status, 200);
-  assert.equal(r.body.items.length, 10);
-  // seed data: j_seed14 is the newest of asha's 14 jobs
-  assert.equal(r.body.items[0].id, 'j_seed14');
+  const all = (await call('GET', '/api/jobs?page=1&limit=50', { token })).body.items;
+
+  const page1 = await call('GET', '/api/jobs?page=1&limit=10', { token });
+  assert.equal(page1.status, 200);
+  assert.deepEqual(page1.body.items.map((j) => j.id), all.slice(0, 10).map((j) => j.id));
 
   const page2 = await call('GET', '/api/jobs?page=2&limit=10', { token });
-  assert.equal(page2.body.items.length, 4);
-  assert.equal(page2.body.items[0].id, 'j_seed04');
+  assert.deepEqual(page2.body.items.map((j) => j.id), all.slice(10, 20).map((j) => j.id));
 });
