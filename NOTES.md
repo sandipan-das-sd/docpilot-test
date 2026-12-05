@@ -3,8 +3,9 @@
 ## What's done so far
 
 - Setup, Part A (all 5 bugs), Part B (referral feature) backend + dashboard UI, Part C
-  (security review - 5 findings documented, 4 fixed with regression tests).
-- Not yet done: Part D (code reading), Part E (incident).
+  (security review - 7 findings documented, 4 fixed with regression tests), Part D
+  (9 code-review questions answered in `part-d-code-review/ANSWERS.md`).
+- Not yet done: Part E (incident).
 
 ## Assumptions
 
