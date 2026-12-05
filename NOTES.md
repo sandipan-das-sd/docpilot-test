@@ -4,8 +4,9 @@
 
 - Setup, Part A (all 5 bugs), Part B (referral feature) backend + dashboard UI, Part C
   (security review - 7 findings documented, 4 fixed with regression tests), Part D
-  (9 code-review questions answered in `part-d-code-review/ANSWERS.md`).
-- Not yet done: Part E (incident).
+  (9 code-review questions answered in `part-d-code-review/ANSWERS.md`), Part E
+  (incident write-up in `part-e-incident/ANSWER.md`).
+- All parts attempted. Still missing: `AI_LOG.md` (AI tools used, prompts, where AI was wrong).
 
 ## Assumptions
 
