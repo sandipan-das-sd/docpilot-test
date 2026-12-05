@@ -221,3 +221,48 @@ test('a referrer stops earning credits after 20 rewarded signups, but new users 
   // referrer started with 3 credits, rewarded for at most 20 of the 21 signups: 3 + 20*5 = 103
   assert.equal(lastReferrerCredits, 3 + 20 * 5);
 });
+
+test('a forged (unsigned) token is rejected', async () => {
+  const forged = Buffer.from('u_asha').toString('base64'); // the old, broken token format
+  const r = await call('GET', '/api/me', { token: forged });
+  assert.equal(r.status, 401);
+});
+
+test('a tampered token is rejected', async () => {
+  const token = await login('asha@test.com');
+  const [payload, signature] = token.split('.');
+  const tampered = `${payload}.${signature.slice(0, -1)}${signature.slice(-1) === 'a' ? 'b' : 'a'}`;
+  const r = await call('GET', '/api/me', { token: tampered });
+  assert.equal(r.status, 401);
+});
+
+test('an expired token is rejected', async () => {
+  function signExpired(uid) {
+    const payload = Buffer.from(JSON.stringify({ uid, exp: Date.now() - 1000 })).toString('base64url');
+    const signature = crypto.createHmac('sha256', config.authSecret).update(payload).digest('base64url');
+    return `${payload}.${signature}`;
+  }
+  const r = await call('GET', '/api/me', { token: signExpired('u_asha') });
+  assert.equal(r.status, 401);
+});
+
+test('payment webhook without a signature header is rejected and grants nothing', async () => {
+  const token = await login('ravi@test.com');
+  const order = (await call('POST', '/api/payments/create-order', { token, body: { pack: 'monthly' } })).body.order;
+
+  const res = await fetch(base + '/api/payments/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' }, // no x-signature
+    body: JSON.stringify({ type: 'payment.captured', data: { orderId: order.id, paymentId: 'pay_no_sig' } }),
+  });
+  assert.equal(res.status, 401);
+
+  const me = await call('GET', '/api/me', { token });
+  assert.equal(me.body.user.planActive, false);
+});
+
+test("a user cannot read another user's file by id", async () => {
+  const token = await login('ravi@test.com');
+  const r = await call('GET', '/api/files/f_1001', { token }); // belongs to asha
+  assert.equal(r.status, 404);
+});

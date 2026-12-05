@@ -99,7 +99,7 @@ export function createApp() {
 
   app.get('/api/files/:id', requireAuth, async (req, res) => {
     const db = await readDb();
-    const file = db.files.find((f) => f.id === req.params.id);
+    const file = db.files.find((f) => f.id === req.params.id && f.ownerId === req.userId);
     if (!file) return res.status(404).json({ error: 'FILE_NOT_FOUND' });
     res.json({ file });
   });
@@ -172,7 +172,11 @@ export function createApp() {
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
     const signature = req.get('x-signature');
     const expected = crypto.createHmac('sha256', config.webhookSecret).update(raw).digest('hex');
-    if (signature && signature !== expected) {
+    const expectedBuf = Buffer.from(expected);
+    const signatureBuf = signature ? Buffer.from(signature) : null;
+    const validSignature =
+      signatureBuf && signatureBuf.length === expectedBuf.length && crypto.timingSafeEqual(signatureBuf, expectedBuf);
+    if (!validSignature) {
       return res.status(401).json({ error: 'BAD_SIGNATURE' });
     }
 
